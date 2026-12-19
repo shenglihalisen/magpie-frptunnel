@@ -9,6 +9,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yetone/magpie/internal/access"
 	"github.com/yetone/magpie/internal/gateway"
@@ -38,6 +39,16 @@ func (g *gateState) release(id string) {
 	if g.flight[id] > 0 {
 		g.flight[id]--
 	}
+}
+
+func (g *gateState) activeCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, v := range g.flight {
+		n += v
+	}
+	return n
 }
 
 // newGatewayHandler makes the dedicated API gateway: the main gateway's
@@ -114,6 +125,18 @@ func tunnelPathAllowed(method, p string) bool {
 // serveGate is the plugin-owned gate: route whitelist -> independent API key
 // -> model whitelist -> quota -> concurrency -> the main gateway Handler.
 func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *gateState, maxBody int64) {
+	t0 := time.Now()
+	rw := &statusSpy{ResponseWriter: w, status: 200}
+	w = rw
+	rec := CallStat{Time: t0, Method: r.Method, Path: r.URL.Path}
+	defer func() {
+		rec.Status = rw.status
+		rec.LatencyMS = int(time.Since(t0).Milliseconds())
+		rec.Stream = strings.Contains(strings.ToLower(rw.Header().Get("Content-Type")), "text/event-stream")
+		rec.ErrorCode = spyErrorCode(rw.body)
+		defaultStats.Add(rec)
+	}()
+
 	// browser pages are not tunnel clients
 	if r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != "" || r.Header.Get("Sec-Fetch-Mode") != "" {
 		bad(w, http.StatusForbidden, "permission_error", "browser_refused", "the tunnel API serves server-side clients only")
@@ -145,6 +168,7 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 		bad(w, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "the API key is disabled or expired")
 		return
 	}
+	rec.KeyID, rec.KeyName = key.ID, key.Name
 
 	// Model whitelist: read the JSON body's model field.
 	var body []byte
@@ -160,6 +184,7 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 			bad(w, http.StatusBadRequest, "invalid_request_error", "model_required", "send a JSON body with a model field")
 			return
 		}
+		rec.Model = model
 		if !ModelAllowed(key.Models, model) {
 			bad(w, http.StatusForbidden, "permission_error", "model_not_allowed", fmt.Sprintf("the tunnel key %q may not use model %q", key.Name, model))
 			return
@@ -188,11 +213,9 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 
 	cw := &captureWriter{ResponseWriter: w, status: 200}
 	next.ServeHTTP(cw, r)
-	if tok, cost := usageFromResponse(cw.buf.Bytes()); tok > 0 || cost > 0 {
-		RecordUsage(key.ID, tok, cost)
-	} else {
-		RecordUsage(key.ID, 0, 0)
-	}
+	u := usageDetailFromResponse(cw.buf.Bytes())
+	rec.PromptTokens, rec.CompletionTokens, rec.CostUSD = u.PromptTokens, u.CompletionTokens, u.CostUSD
+	RecordUsage(key.ID, u.PromptTokens+u.CompletionTokens, u.CostUSD)
 }
 
 func readLimited(w http.ResponseWriter, r *http.Request, max int64) []byte {
@@ -239,27 +262,78 @@ func (c *captureWriter) Flush() {
 }
 func (c *captureWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
-// usageFromResponse reads token usage out of a JSON reply or the last SSE
-// data event with one. Cost is 0 unless a numeric cost field is there.
-func usageFromResponse(b []byte) (tokens int, cost float64) {
+// statusSpy records the status and a short prefix of the body written to a
+// response so serveGate's defer can record a CallStat (error code, usage).
+type statusSpy struct {
+	http.ResponseWriter
+	status int
+	body   []byte
+}
+
+func (s *statusSpy) WriteHeader(code int) { s.status = code; s.ResponseWriter.WriteHeader(code) }
+func (s *statusSpy) Write(p []byte) (int, error) {
+	if s.status == 0 {
+		s.status = 200
+	}
+	if len(s.body) < 2048 {
+		n := 2048 - len(s.body)
+		if n > len(p) {
+			n = len(p)
+		}
+		s.body = append(s.body, p[:n]...)
+	}
+	return s.ResponseWriter.Write(p)
+}
+func (s *statusSpy) Flush() {
+	if f, ok := s.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+func (s *statusSpy) Unwrap() http.ResponseWriter { return s.ResponseWriter }
+
+func spyErrorCode(b []byte) string {
+	var v struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(b, &v) == nil {
+		return v.Error.Code
+	}
+	return ""
+}
+
+// UsageDetail is token usage and cost read from one response.
+type UsageDetail struct {
+	PromptTokens     int
+	CompletionTokens int
+	CostUSD          float64
+}
+
+// usageDetailFromResponse reads token usage out of a JSON reply or the last
+// SSE data event with one. Cost is 0 unless a numeric cost field is there.
+func usageDetailFromResponse(b []byte) UsageDetail {
+	var out UsageDetail
 	try := func(x []byte) {
 		var m map[string]any
 		if json.Unmarshal(x, &m) != nil {
 			return
 		}
 		if u, ok := m["usage"].(map[string]any); ok {
-			if n := intOf(u["prompt_tokens"]) + intOf(u["completion_tokens"]); n > 0 {
-				tokens = n
+			p, c := intOf(u["prompt_tokens"]), intOf(u["completion_tokens"])
+			if p+c > 0 {
+				out.PromptTokens, out.CompletionTokens = p, c
 			}
-			if n := intOf(u["input_tokens"]) + intOf(u["output_tokens"]); n > 0 {
-				tokens = n
+			ip, ic := intOf(u["input_tokens"]), intOf(u["output_tokens"])
+			if ip+ic > 0 {
+				out.PromptTokens, out.CompletionTokens = ip, ic
 			}
 			if c := floatOf(u["cost"]); c > 0 {
-				cost = c
+				out.CostUSD = c
 			}
 		}
 		if c := floatOf(m["cost"]); c > 0 {
-			cost = c
+			out.CostUSD = c
 		}
 	}
 	try(b)
@@ -269,7 +343,13 @@ func usageFromResponse(b []byte) (tokens int, cost float64) {
 			try([]byte(strings.TrimSpace(strings.TrimPrefix(line, "data:"))))
 		}
 	}
-	return
+	return out
+}
+
+// usageFromResponse is the old total-only view kept for callers/tests.
+func usageFromResponse(b []byte) (tokens int, cost float64) {
+	d := usageDetailFromResponse(b)
+	return d.PromptTokens + d.CompletionTokens, d.CostUSD
 }
 
 func intOf(v any) int {

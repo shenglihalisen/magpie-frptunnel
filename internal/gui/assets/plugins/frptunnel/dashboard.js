@@ -1,0 +1,146 @@
+// FRP tunnel dashboard: pure render functions for the snapshot from
+// /api/frptunnel/dashboard and the rest of the frptunnel API.
+// Classic script (loaded before app.js), no imports.
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const e = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  };
+  const fmtInt = (n) => (Number.isFinite(+n) ? (+n).toLocaleString() : "—");
+  const fmtMoney = (n) => (Number.isFinite(+n) ? "$" + (+n).toFixed(4) : "—");
+  const pct = (n) => (Number.isFinite(+n) ? Math.round(+n * 1000) / 10 + "%" : "—");
+
+  function spark(values) {
+    if (window.frptunnelChart) return window.frptunnelChart.sparkline(values || [], 70, 18);
+    return e("span");
+  }
+
+  function renderKpis(kpi, series) {
+    const box = $("frtKpis");
+    if (!box) return;
+    box.textContent = "";
+    const k = kpi || {};
+    const defs = [
+      ["今日请求", fmtInt(k.requests), ""],
+      ["成功率", k.successRate == null ? "—" : pct(k.successRate), k.successRate == null ? "没有请求" : ""],
+      ["Token", fmtInt(k.tokens), ""],
+      ["费用", fmtMoney(k.costUSD), ""],
+      ["并发", fmtInt(k.activeConcurrency) + " / " + (k.maxConcurrency || "∞"), ""],
+      ["p95 时延", fmtInt(k.p95Ms) + " ms", ""],
+    ];
+    for (const [label, value, sub] of defs) {
+      const c = e("div", "frt-kpi");
+      c.append(e("div", "frt-kpi-label", label), e("div", "frt-kpi-value", value));
+      if (sub) c.append(e("div", "frt-kpi-sub", sub));
+      c.append(spark((series || []).map((p) => p.requests)));
+      box.append(c);
+    }
+  }
+
+  function renderTunnels(d) {
+    const box = $("frtTunnels");
+    if (!box) return;
+    box.textContent = "";
+    const list = (d && d.tunnels) || [];
+    if (!list.length) { box.append(e("div", "frt-empty", "还没有隧道 · 先在下方导入 frpc 配置")); return; }
+    const t = e("table", "frt-table");
+    const hr = e("tr");
+    for (const h of ["名称", "类型", "本地", "远程", "状态"]) hr.append(e("th", "", h));
+    const hd = e("thead"); hd.append(hr); t.append(hd);
+    const tb = e("tbody");
+    for (const x of list) {
+      const r = e("tr");
+      r.append(e("td", "frt-strong", x.name || "—"), e("td", "", x.type || "tcp"),
+        e("td", "frt-mono", (x.localIP || "127.0.0.1") + ":" + x.localPort),
+        e("td", "frt-mono", (d.serverAddr || "") + ":" + (x.remotePort || "—")),
+        e("td", "", d.status === "running" ? "● online" : "○ " + (d.status || "stopped")));
+      tb.append(r);
+    }
+    t.append(tb); box.append(t);
+  }
+
+  function renderModels(byModel) {
+    const box = $("frtModels");
+    if (!box) return;
+    box.textContent = "";
+    const list = (byModel || []).slice(0, 6);
+    if (!list.length) { box.append(e("div", "frt-empty", "还没有按模型的用量")); return; }
+    const t = e("table", "frt-table");
+    const hr = e("tr");
+    for (const h of ["模型", "请求", "Token", "费用"]) hr.append(e("th", "", h));
+    const hd = e("thead"); hd.append(hr); t.append(hd);
+    const tb = e("tbody");
+    for (const m of list) {
+      const r = e("tr");
+      r.append(e("td", "frt-mono", m.model), e("td", "", fmtInt(m.requests)), e("td", "", fmtInt(m.tokens)), e("td", "", fmtMoney(m.costUSD)));
+      tb.append(r);
+    }
+    t.append(tb); box.append(t);
+  }
+
+  function renderKeys(keys) {
+    const box = $("frtKeys");
+    if (!box) return;
+    box.textContent = "";
+    const list = keys || [];
+    if (!list.length) { box.append(e("div", "frt-empty", "还没有 API Key · 点「新建 Key」")); return; }
+    for (const k of list) {
+      const card = e("div", "frt-key" + (k.enabled ? "" : " frt-key-off"));
+      const head = e("div", "frt-key-head");
+      head.append(e("b", "", k.name || k.id), e("span", "frt-badge " + (k.enabled ? "frt-ok" : "frt-off"), k.enabled ? "启用" : "停用"));
+      card.append(head);
+      card.append(e("div", "frt-key-meta", "models: " + ((k.models || []).join(", ") || "—") + " · 并发 " + (k.maxConcurrency || 0) + (k.expiresAt ? " · 到期 " + k.expiresAt : "")));
+      const used = k.used || {}, lim = k.limit || {};
+      for (const [label, u, m, fmt] of [["请求", used.requests || 0, lim.maxRequests || 0, fmtInt], ["Token", used.tokens || 0, lim.maxTokens || 0, fmtInt], ["费用", used.costUSD || 0, lim.maxCostUSD || 0, fmtMoney]]) {
+        const pctv = m > 0 ? Math.min(1, u / m) : 0;
+        const row = e("div", "frt-meter");
+        row.append(e("span", "frt-meter-label", label), e("span", "frt-meter-num", fmt(u) + (m > 0 ? " / " + fmt(m) : "")));
+        const bar = e("i", "frt-bar"); const fill = e("i", "frt-bar-fill"); fill.style.width = (m > 0 ? pctv * 100 : 0) + "%";
+        fill.className += pctv >= 0.9 ? " frt-red" : pctv >= 0.7 ? " frt-amber" : ""; bar.append(fill); row.append(bar); card.append(row);
+      }
+      box.append(card);
+    }
+  }
+
+  function renderCalls(calls) {
+    const box = $("frtCalls");
+    if (!box) return;
+    box.textContent = "";
+    const list = (calls || []).slice(0, 12);
+    if (!list.length) { box.append(e("div", "frt-empty", "还没有调用")); return; }
+    const t = e("table", "frt-table");
+    const hd = e("thead"), hr = e("tr");
+    for (const h of ["时间", "Key", "模型", "状态", "耗时", "Token", "费用"]) hr.append(e("th", "", h));
+    hd.append(hr); t.append(hd);
+    const tb = e("tbody");
+    for (const c of list) {
+      const r = e("tr");
+      let tm = "";
+      try { tm = new Date(c.time).toLocaleTimeString(); } catch { tm = c.time || ""; }
+      r.append(e("td", "", tm), e("td", "", c.keyName || c.keyId || "—"), e("td", "frt-mono", c.model || c.path || "—"),
+        e("td", c.status >= 400 ? "frt-red" : "frt-ok", c.status), e("td", "", fmtInt(c.latencyMs) + " ms"),
+        e("td", "", fmtInt((c.promptTokens || 0) + (c.completionTokens || 0))), e("td", "", fmtMoney(c.costUSD || 0)));
+      tb.append(r);
+    }
+    t.append(tb); box.append(t);
+  }
+
+  function renderCheck(c) {
+    const box = $("frtCheck");
+    if (!box) return;
+    box.textContent = "";
+    if (!c) { box.append(e("div", "frt-empty", "还没跑过自检")); return; }
+    const head = e("div", "frt-check-head");
+    head.append(e("b", "", c.level === "ok" ? "● 自检通过" : (c.level === "warn" ? "▲ 自检有提醒" : "✕ 自检发现问题")),
+      e("span", "", " · " + JSON.stringify(c.counts || {})));
+    box.append(head);
+    for (const it of c.items || []) {
+      box.append(e("div", "frt-check-item " + (it.level === "error" ? "frt-red" : it.level === "warn" ? "frt-amber" : ""), "[" + it.level + "] " + it.id + " — " + it.message + (it.hint ? " → " + it.hint : "")));
+    }
+  }
+
+  window.frptunnelDashboard = { renderKpis, renderTunnels, renderModels, renderKeys, renderCalls, renderCheck };
+})();

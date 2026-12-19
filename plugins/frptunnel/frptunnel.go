@@ -37,7 +37,7 @@ func init() {
 		InUse:    InUse,
 		Parts:    []pluginrt.Part{{Slot: "nav.page", Key: "frptunnel"}},
 		Settings: Settings{AutoStart: true, CheckEverySec: 60},
-		Client:   []string{"i18n.js", "frptunnel.js", "frptunnel.css"},
+		Client:   []string{"i18n.js", "chart.js", "dashboard.js", "frptunnel.js", "dashboard.css", "frptunnel.css"},
 		Apply:    Apply,
 	})
 }

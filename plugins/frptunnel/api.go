@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // frptunnelHTTP serves the plugin page's own API: /api/frptunnel/*
@@ -63,6 +65,36 @@ func servePluginHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			writeJSONStatus(w, 200, json.RawMessage(LastCheckJSON()))
 		}
+	case p == "/dashboard" && r.Method == http.MethodGet:
+		d, err := BuildDashboard(r.URL.Query().Get("range"), time.Now())
+		if err != nil {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+			return
+		}
+		writeJSONStatus(w, 200, d)
+	case p == "/calls" && r.Method == http.MethodGet:
+		limit := 50
+		if q := r.URL.Query().Get("limit"); q != "" {
+			fmt.Sscanf(q, "%d", &limit)
+		}
+		var before uint64
+		if q := r.URL.Query().Get("before"); q != "" {
+			before, _ = strconv.ParseUint(q, 10, 64)
+		}
+		calls, next := CallsPage(limit, before)
+		writeJSONStatus(w, 200, map[string]any{"calls": calls, "nextBefore": next})
+	case strings.HasPrefix(p, "/calls/") && r.Method == http.MethodGet:
+		id, err := strconv.ParseUint(strings.TrimPrefix(p, "/calls/"), 10, 64)
+		if err != nil {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "bad id"})
+			return
+		}
+		c, ok := callByID(id)
+		if !ok {
+			writeJSONStatus(w, http.StatusNotFound, map[string]any{"error": "no such call"})
+			return
+		}
+		writeJSONStatus(w, 200, c)
 	case p == "/keys" && r.Method == http.MethodGet:
 		writeJSONStatus(w, 200, map[string]any{"keys": KeyViews()})
 	case p == "/keys" && r.Method == http.MethodPost:
@@ -166,8 +198,18 @@ func stateJSON() map[string]any {
 	return map[string]any{
 		"status": status, "enabled": st.Enabled, "current": st.Current, "previous": st.Previous,
 		"listenPorts": ListenPorts(), "frpcVersion": frpcVersion, "since": since,
-		"lastErr": lastErr, "lastCheck": st.LastCheck,
+		"lastErr": lastErr, "lastCheck": st.LastCheck, "uptimeSec": uptimeSec(),
 	}
+}
+
+func uptimeSec() int {
+	s := Default()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.running || s.since.IsZero() {
+		return 0
+	}
+	return int(time.Since(s.since).Seconds())
 }
 
 func preview(text string) map[string]any {
