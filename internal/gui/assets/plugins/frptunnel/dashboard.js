@@ -18,7 +18,7 @@
     return e("span");
   }
 
-  function renderKpis(kpi, series) {
+  function renderKpis(kpi, series, prev) {
     const box = $("frtKpis");
     if (!box) return;
     box.textContent = "";
@@ -32,14 +32,35 @@
       ["费用", fmtMoney(k.costUSD), s.map((p) => p.costUSD)],
       ["并发", fmtInt(k.activeConcurrency) + " / " + (k.maxConcurrency || "∞"), null],
       ["p95 时延", fmtInt(k.p95Ms) + " ms", null],
+      ["TTFT p95", fmtInt(k.p95TTFTMs) + " ms", null],
     ];
+    const fields = { "今日请求": "requests", "Token": "tokens", "费用": "costUSD" };
     for (const [label, value, vals] of defs) {
       const c = e("div", "frt-kpi");
       c.append(e("div", "frt-kpi-label", label), e("div", "frt-kpi-value", value));
       if (label === "p95 时延" && k.avgMs != null) c.append(e("div", "frt-kpi-sub", "平均 " + fmtInt(k.avgMs) + " · p50 " + fmtInt(k.p50Ms) + " · 最大 " + fmtInt(k.maxMs) + " ms"));
+      if (label === "TTFT p95" && k.avgTTFTMs != null) c.append(e("div", "frt-kpi-sub", "平均 " + fmtInt(k.avgTTFTMs) + " ms"));
+      const fld = fields[label];
+      if (fld && prev && prev[fld]) { const dd = Math.round(((+k[fld] - +prev[fld]) / +prev[fld]) * 1000) / 10;
+        c.append(e("div", "frt-kpi-sub " + (dd >= 0 ? "frt-delta-up" : "frt-delta-down"), (dd >= 0 ? "↑ " : "↓ ") + Math.abs(dd) + "% 环比")); }
       if (vals && vals.some((v) => v != null)) c.append(spark(vals.map((v) => v == null ? 0 : v)));
       box.append(c);
     }
+  }
+
+  function renderErrors(errorTop) {
+    const box = $("frtErrors");
+    if (!box) return;
+    box.textContent = "";
+    if (!errorTop || !errorTop.length) { box.append(e("div", "frt-empty", "没有错误")); return; }
+    for (const x of errorTop) box.append(e("span", "frt-chip frt-red", x.code + " ×" + x.count));
+  }
+
+  function renderAlerts(alerts) {
+    const box = $("frtAlerts");
+    if (!box) return;
+    box.textContent = "";
+    for (const a of alerts || []) box.append(e("div", "frt-alert" + (a.level === "error" ? " frt-red" : ""), "⚠ " + a.message));
   }
 
   function renderTunnels(d) {
@@ -111,6 +132,12 @@
         const bar = e("i", "frt-bar"); const fill = e("i", "frt-bar-fill"); fill.style.width = (m > 0 ? pctv * 100 : 0) + "%";
         fill.className += pctv >= 0.9 ? " frt-red" : pctv >= 0.7 ? " frt-amber" : ""; bar.append(fill); row.append(bar); card.append(row);
       }
+      const acts = e("div", "frt-key-meta", "");
+      const mk = (label, fn) => { const b = e("button", "frt-copy", label); b.type = "button"; b.onclick = fn; return b; };
+      acts.append(mk(k.enabled ? "停用" : "启用", async () => { await fetch("/api/frptunnel/keys/" + encodeURIComponent(k.id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: !k.enabled }) }); document.dispatchEvent(new Event("frtkeyschange")); }),
+        mk("重置", async () => { await fetch("/api/frptunnel/keys/" + encodeURIComponent(k.id) + "/reset-usage", { method: "POST" }); document.dispatchEvent(new Event("frtkeyschange")); }),
+        mk("删除", async () => { if (confirm("删除 key " + (k.name || k.id) + "?")) { await fetch("/api/frptunnel/keys/" + encodeURIComponent(k.id), { method: "DELETE" }); document.dispatchEvent(new Event("frtkeyschange")); } }));
+      card.append(acts);
       box.append(card);
     }
   }
@@ -152,5 +179,5 @@
     }
   }
 
-  window.frptunnelDashboard = { renderKpis, renderTunnels, renderModels, renderKeys, renderCalls, renderCheck };
+  window.frptunnelDashboard = { renderKpis, renderTunnels, renderModels, renderKeys, renderCalls, renderCheck, renderErrors, renderAlerts };
 })();

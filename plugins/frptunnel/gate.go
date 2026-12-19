@@ -216,6 +216,9 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 
 	cw := &captureWriter{ResponseWriter: w, status: 200}
 	next.ServeHTTP(cw, r)
+	if !cw.firstWrite.IsZero() {
+		rec.TTFTMs = int(cw.firstWrite.Sub(t0).Milliseconds())
+	}
 	u := usageDetailFromResponse(cw.buf.Bytes())
 	rec.PromptTokens, rec.CompletionTokens, rec.CostUSD = u.PromptTokens, u.CompletionTokens, u.CostUSD
 	RecordUsage(key.ID, u.PromptTokens+u.CompletionTokens, u.CostUSD)
@@ -247,12 +250,16 @@ func bodyModel(b []byte) (string, bool) {
 
 type captureWriter struct {
 	http.ResponseWriter
-	status int
-	buf    bytes.Buffer
+	status     int
+	buf        bytes.Buffer
+	firstWrite time.Time
 }
 
 func (c *captureWriter) WriteHeader(s int) { c.status = s; c.ResponseWriter.WriteHeader(s) }
 func (c *captureWriter) Write(p []byte) (int, error) {
+	if c.firstWrite.IsZero() {
+		c.firstWrite = time.Now()
+	}
 	if c.buf.Len() < 1<<20 {
 		c.buf.Write(p)
 	}
