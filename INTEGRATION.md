@@ -22,6 +22,6 @@ go build ./...
 
 ## 注意
 
-- 内嵌 frpc 为官方 frp **v0.72.1**：`bin/frpc_linux_arm64`（15,532,194 B）、`bin/frpc_windows_amd64.exe`（17,434,624 B）；`bin/frpc_linux_amd64` 仍是占位文件（可选）。
+- 内嵌 frpc 为官方 frp **v0.72.1**：`bin/frpc_linux_arm64`（15,532,194 B）、`bin/frpc_windows_amd64.exe`（17,434,624 B）、`bin/frpc_linux_amd64`（17,465,506 B）。
 - `internal/gateway`、`internal/access` 未改。
 - 这是 Go 内置插件（pluginrt），**不是** npm/OpenCode 社区插件；不能用 `magpie plugin add <npm 包>` 安装。
