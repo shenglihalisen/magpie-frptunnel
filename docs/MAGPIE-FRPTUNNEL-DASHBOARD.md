@@ -349,3 +349,13 @@ let state = { range: "24h", tab: "overview", dash: null, loading: true, timer: 0
 3. 历史数据保存天数：**14 天**，只存聚合。
 4. 要不要加导出（CSV）? **建议**：Phase 2。
 5. 是否显示主网关（3425）的实时状态? **建议**：顶栏一个只读 pill（来自 `/api/state`）。
+---
+
+## 13. 实施记录（2026-12-19）
+
+v1 已按本方案落地：
+
+- 后端：`plugins/frptunnel/stats.go`、`dashboard.go`（内存 5000 条 ring、KPI/series/byModel/byKey）、`gate.go` 埋点（CallStat + usage detail）、`api.go` 新增 `/api/frptunnel/dashboard`、`/calls`、`/calls/{id}`、state 加 `uptimeSec`。
+- 前端：`chart.js`（纯 SVG）、`dashboard.js`（KPI/隧道/模型/Key/最近请求/自检渲染）、`dashboard.css`、重写 `frptunnel.js`（5s 刷新，leave 清理 timer）。
+- 测试：`go test ./plugins/frptunnel`（含 BuildDashboard/CallsPage/UsageDetail）、builtin 资源测试、`go build ./...` 通过。
+- 部署：Pi `feat-frptunnel-dash.261219`，`/api/frptunnel/dashboard?range=24h` 返回正常；一次 `/v1/models` 调用 → requests=1。
