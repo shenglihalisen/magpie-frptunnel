@@ -3,6 +3,7 @@ package frptunnel
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -175,4 +176,27 @@ func RedactToken(s string) string {
 		}
 	}
 	return s
+}
+
+// WithTunnelProxy returns the derived frpc config text with transport.proxyURL
+// set to proxy (only the derived copy; the imported config is never changed).
+// An empty proxy returns text unchanged.
+func WithTunnelProxy(text, proxy string) (string, error) {
+	proxy = strings.TrimSpace(proxy)
+	if proxy == "" {
+		return text, nil
+	}
+	u, err := url.Parse(proxy)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5") || u.Host == "" {
+		return "", fmt.Errorf("invalid tunnelProxy %q: want an http(s)://host:port proxy URL", proxy)
+	}
+	if !strings.Contains(text, "[[proxies]]") {
+		return text, nil // only TOML form has transport.proxyURL
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "transport.proxyURL") || strings.HasPrefix(strings.TrimSpace(line), "proxyURL") {
+			return text, nil // the config already names one; leave it alone
+		}
+	}
+	return "transport.proxyURL = " + strconv.Quote(proxy) + "\n" + text, nil
 }

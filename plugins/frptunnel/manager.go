@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/yetone/magpie/internal/pluginrt"
 )
 
 // Service is the plugin's in-process runtime: the dedicated gateway's
@@ -83,6 +85,31 @@ func (s *Service) startChecker() {
 	}()
 }
 
+// ReloadSettingsFromRuntime picks up config changed through
+// /api/plugins/builtin (which only writes plugins.yml; it does not re-run
+// Apply for an already-active plugin).
+func ReloadSettingsFromRuntime() {
+	cs, err := pluginrt.Refresh()
+	if err != nil {
+		return
+	}
+	for _, c := range cs {
+		if c.ID == "frptunnel" {
+			Default().SetSettings(SettingsFromCtx(c.Config))
+			return
+		}
+	}
+}
+
+// ReloadSettingsAndRestart is the page's "apply settings now": read the
+// current composed config, then stop/start frpc so tunnelProxy takes effect.
+func ReloadSettingsAndRestart() error {
+	ReloadSettingsFromRuntime()
+	s := Default()
+	s.Stop()
+	return s.Start()
+}
+
 // Start reads the current config (its localPort list) and starts the
 // dedicated gateway on those 127.0.0.1 ports, then the embedded frpc.
 func (s *Service) Start() error {
@@ -130,6 +157,7 @@ func (s *Service) startLocked() error {
 		s.running = false
 		return err
 	}
+	s.lastErr = ""
 	s.running = true
 	s.since = time.Now()
 	return nil
@@ -174,6 +202,17 @@ func (s *Service) startFRPCLocked(text string) error {
 	}
 	st, _ := ReadState()
 	cfg := configPath(st.Current)
+	if proxy := strings.TrimSpace(s.settings.TunnelProxy); proxy != "" {
+		withProxy, err := WithTunnelProxy(text, proxy)
+		if err != nil {
+			return err
+		}
+		rp := filepath.Join(DataDir(), "configs", st.Current+".runtime.toml")
+		if err := os.WriteFile(rp, []byte(withProxy), 0o600); err != nil {
+			return err
+		}
+		cfg = rp
+	}
 	logp := filepath.Join(DataDir(), "logs", "frpc.log")
 	_ = os.MkdirAll(filepath.Dir(logp), 0o700)
 	f, err := os.OpenFile(logp, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)

@@ -24,8 +24,9 @@ import (
 
 // Settings are the plugin's own settings: what Plugins › Built-in draws.
 type Settings struct {
-	AutoStart     bool `json:"autoStart" title:"Start the tunnel with magpie" description:"Start the last imported frpc config when magpie starts"`
-	CheckEverySec int  `json:"checkEverySec" title:"Self-check every (seconds)" description:"How often the self-check runs while the plugin is on; 0 turns the timer off" min:"0" max:"3600"`
+	AutoStart     bool   `json:"autoStart" title:"Start the tunnel with magpie" description:"Start the last imported frpc config when magpie starts"`
+	CheckEverySec int    `json:"checkEverySec" title:"Self-check every (seconds)" description:"How often the self-check runs while the plugin is on; 0 turns the timer off" min:"0" max:"3600"`
+	TunnelProxy   string `json:"tunnelProxy" title:"Tunnel outbound proxy (proxyURL)" description:"HTTP proxy URL for frpc only, e.g. http://127.0.0.1:7890; blank follows magpie's proxy environment"`
 }
 
 func init() {
@@ -74,6 +75,9 @@ func SettingsFromCtx(cfg map[string]any) Settings {
 		s.CheckEverySec = int(v)
 	} else if v, ok := cfg["checkEverySec"].(int); ok {
 		s.CheckEverySec = v
+	}
+	if v, ok := cfg["tunnelProxy"].(string); ok {
+		s.TunnelProxy = v
 	}
 	return s
 }

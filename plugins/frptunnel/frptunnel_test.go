@@ -188,3 +188,22 @@ func TestStateRoundtrip(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+func TestWithTunnelProxy(t *testing.T) {
+	out, err := WithTunnelProxy(sampleTOML, "http://127.0.0.1:7890")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "transport.proxyURL = \"http://127.0.0.1:7890\"") {
+		t.Fatalf("no proxy line: %q", out[:120])
+	}
+	if _, err := ParseConfig(out); err != nil {
+		t.Fatalf("with proxy still parses: %v", err)
+	}
+	if same, _ := WithTunnelProxy(sampleTOML, ""); same != sampleTOML {
+		t.Fatal("empty proxy changed config")
+	}
+	if _, err := WithTunnelProxy(sampleTOML, "not a url"); err == nil {
+		t.Fatal("invalid proxy accepted")
+	}
+}

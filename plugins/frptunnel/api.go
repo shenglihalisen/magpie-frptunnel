@@ -53,6 +53,12 @@ func servePluginHTTP(w http.ResponseWriter, r *http.Request) {
 	case p == "/stop" && r.Method == http.MethodPost:
 		Default().Stop()
 		writeJSONStatus(w, 200, map[string]any{"ok": true})
+	case p == "/reload-settings" && r.Method == http.MethodPost:
+		if err := ReloadSettingsAndRestart(); err != nil {
+			writeJSONStatus(w, 200, map[string]any{"ok": false, "message": err.Error()})
+			return
+		}
+		writeJSONStatus(w, 200, map[string]any{"ok": true})
 	case p == "/logs" && r.Method == http.MethodGet:
 		n := 200
 		if q := r.URL.Query().Get("tail"); q != "" {

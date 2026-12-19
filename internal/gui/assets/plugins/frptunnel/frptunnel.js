@@ -69,7 +69,7 @@ magpie.plugin("frptunnel", (ctx) => {
     box.textContent = "";
     box.append(...magpie.ui.form(me.schema, me.config || {}, async (change) => {
       const r = await fetch("/api/plugins/builtin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: "frptunnel", config: change }) });
-      if (r.ok) await loadSettings();
+      if (r.ok) { await post("/api/frptunnel/reload-settings"); await loadSettings(); }
     }));
   }
 

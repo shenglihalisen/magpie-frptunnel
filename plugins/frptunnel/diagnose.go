@@ -114,6 +114,9 @@ func RunSelfCheck() CheckResult {
 		add("frpc_not_running", "error", msg, "看日志；应用或重新应用配置")
 	}
 	logs := LogTail(logPath(), 200)
+	if i := strings.LastIndex(logs, "start frpc service for config file"); i >= 0 {
+		logs = logs[i:] // only this start's lines: old failed attempts are not the current state
+	}
 	switch {
 	case strings.Contains(strings.ToLower(logs), "login to server failed") || strings.Contains(strings.ToLower(logs), "auth") && strings.Contains(strings.ToLower(logs), "fail"):
 		add("login_failed", "error", "FRP 登录失败：检查 serverAddr/serverPort/auth.token", "看日志")
