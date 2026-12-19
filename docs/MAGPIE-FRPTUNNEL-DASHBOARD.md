@@ -358,4 +358,4 @@ v1 已按本方案落地：
 - 后端：`plugins/frptunnel/stats.go`、`dashboard.go`（内存 5000 条 ring、KPI/series/byModel/byKey）、`gate.go` 埋点（CallStat + usage detail）、`api.go` 新增 `/api/frptunnel/dashboard`、`/calls`、`/calls/{id}`、state 加 `uptimeSec`。
 - 前端：`chart.js`（纯 SVG）、`dashboard.js`（KPI/隧道/模型/Key/最近请求/自检渲染）、`dashboard.css`、重写 `frptunnel.js`（5s 刷新，leave 清理 timer）。
 - 测试：`go test ./plugins/frptunnel`（含 BuildDashboard/CallsPage/UsageDetail）、builtin 资源测试、`go build ./...` 通过。
-- 部署：Pi `feat-frptunnel-dash.261219`，`/api/frptunnel/dashboard?range=24h` 返回正常；一次 `/v1/models` 调用 → requests=1。
+- 部署：Pi `feat-frptunnel-dash.261219`，`/api/frptunnel/dashboard?range=24h` 返回正常；一次 `/v1/models` 调用 → requests=1。- v1.1 polish: 模型 Top 加占比列/小标题；流量图加 Token 折线 + 图例；KPI 按指标各自 sparkline；`frtUpdated` 更新时间；隧道表「复制地址」按钮；新增 `.frt-subhead/.frt-legend/.frt-chart-line2/.frt-copy/.frt-updated` 样式。

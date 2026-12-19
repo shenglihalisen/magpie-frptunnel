@@ -30,6 +30,11 @@ magpie.plugin("frptunnel", (ctx) => {
     const box = $id("frtChart");
     if (!box) return;
     box.textContent = "";
+    const lg = $id("frtChartLegend");
+    if (lg && dash) {
+      const sum = (k) => (dash.series || []).reduce((a, p) => a + (+p[k] || 0), 0);
+      lg.textContent = "请求 " + sum("requests").toLocaleString() + " · Token " + sum("tokens").toLocaleString();
+    }
     if (dash && window.frptunnelChart) box.append(window.frptunnelChart.area(dash.series, { width: 880, height: 180 }));
   }
 
@@ -41,6 +46,8 @@ magpie.plugin("frptunnel", (ctx) => {
       D.renderTunnels(dash);
       D.renderModels(dash.byModel);
       drawChart();
+      const up = $id("frtUpdated");
+      if (up) up.textContent = "更新于 " + new Date(dash.updatedAt || Date.now()).toLocaleTimeString() + " · 每 5s 刷新";
     } catch {}
   }
 
@@ -100,6 +107,7 @@ magpie.plugin("frptunnel", (ctx) => {
   <section id="frtKpis" class="frt-kpis"></section>
   <section class="frt-card">
     <div class="frt-card-head"><h3>流量</h3><div class="frt-chart-tabs"><button data-frt-range="24h">24h</button><button data-frt-range="7d">7d</button></div></div>
+    <div id="frtChartLegend" class="frt-legend"></div>
     <div id="frtChart"></div>
   </section>
   <div class="frt-grid2">
@@ -115,6 +123,7 @@ magpie.plugin("frptunnel", (ctx) => {
     <p><button class="frt-btn" id="frtApply" disabled>应用配置</button> <button class="frt-btn" id="frtRollback">回滚上一版</button> <button class="frt-btn" id="frtStop">停用</button></p>
     <pre id="frtLogs"></pre>
   </details>
+  <div id="frtUpdated" class="frt-updated"></div>
 </div>`,
     mount() {
       const repaint = () => { document.querySelectorAll("[data-frt-range]").forEach((b) => b.classList.toggle("on", b.dataset.frtRange === range)); };

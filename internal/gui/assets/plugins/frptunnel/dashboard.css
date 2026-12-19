@@ -57,3 +57,8 @@
 .frt-details p { font-size: 12px; margin: 4px 0; }
 .frt-file { font-size: 12px; margin: 4px 0; }
 @media (max-width: 1100px) { .frt-kpis { grid-template-columns: repeat(3, 1fr); } .frt-grid2 { grid-template-columns: 1fr; } }
+.frt-legend { font-size: 11px; color: var(--muted, #888); margin: 0 0 2px; }
+.frt-chart-line2 { stroke: var(--green, #189a58); stroke-width: 1.4; stroke-linejoin: round; stroke-dasharray: 4 3; opacity: .8; }
+.frt-subhead { font-size: 12px; font-weight: 650; letter-spacing: .02em; margin: 12px 0 4px; }
+.frt-copy { font: inherit; font-size: 11px; border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 1px 6px; background: var(--card, #fff); color: var(--accent, #4f46e5); cursor: pointer; }
+.frt-updated { font-size: 11px; color: var(--muted, #888); text-align: right; margin-top: 2px; }

@@ -23,19 +23,20 @@
     if (!box) return;
     box.textContent = "";
     const k = kpi || {};
+    const s = series || [];
+    const rateSeries = s.map((p) => (p.requests ? (p.requests - (p.errors || 0)) / p.requests : null));
     const defs = [
-      ["今日请求", fmtInt(k.requests), ""],
-      ["成功率", k.successRate == null ? "—" : pct(k.successRate), k.successRate == null ? "没有请求" : ""],
-      ["Token", fmtInt(k.tokens), ""],
-      ["费用", fmtMoney(k.costUSD), ""],
-      ["并发", fmtInt(k.activeConcurrency) + " / " + (k.maxConcurrency || "∞"), ""],
-      ["p95 时延", fmtInt(k.p95Ms) + " ms", ""],
+      ["今日请求", fmtInt(k.requests), s.map((p) => p.requests)],
+      ["成功率", k.successRate == null ? "—" : pct(k.successRate), rateSeries],
+      ["Token", fmtInt(k.tokens), s.map((p) => p.tokens)],
+      ["费用", fmtMoney(k.costUSD), s.map((p) => p.costUSD)],
+      ["并发", fmtInt(k.activeConcurrency) + " / " + (k.maxConcurrency || "∞"), null],
+      ["p95 时延", fmtInt(k.p95Ms) + " ms", null],
     ];
-    for (const [label, value, sub] of defs) {
+    for (const [label, value, vals] of defs) {
       const c = e("div", "frt-kpi");
       c.append(e("div", "frt-kpi-label", label), e("div", "frt-kpi-value", value));
-      if (sub) c.append(e("div", "frt-kpi-sub", sub));
-      c.append(spark((series || []).map((p) => p.requests)));
+      if (vals && vals.some((v) => v != null)) c.append(spark(vals.map((v) => v == null ? 0 : v)));
       box.append(c);
     }
   }
@@ -48,7 +49,7 @@
     if (!list.length) { box.append(e("div", "frt-empty", "还没有隧道 · 先在下方导入 frpc 配置")); return; }
     const t = e("table", "frt-table");
     const hr = e("tr");
-    for (const h of ["名称", "类型", "本地", "远程", "状态"]) hr.append(e("th", "", h));
+    for (const h of ["名称", "类型", "本地", "远程", "状态", ""]) hr.append(e("th", "", h));
     const hd = e("thead"); hd.append(hr); t.append(hd);
     const tb = e("tbody");
     for (const x of list) {
@@ -57,6 +58,11 @@
         e("td", "frt-mono", (x.localIP || "127.0.0.1") + ":" + x.localPort),
         e("td", "frt-mono", (d.serverAddr || "") + ":" + (x.remotePort || "—")),
         e("td", "", d.status === "running" ? "● online" : "○ " + (d.status || "stopped")));
+      const cp = e("button", "frt-copy", "复制地址");
+      cp.type = "button";
+      cp.onclick = () => { const u = "http://" + (d.serverAddr || "") + ":" + (x.remotePort || "") + "/v1";
+        navigator.clipboard && navigator.clipboard.writeText(u); cp.textContent = "已复制"; setTimeout(() => (cp.textContent = "复制地址"), 1200); };
+      r.append(e("td", "", "")); r.lastChild.append(cp);
       tb.append(r);
     }
     t.append(tb); box.append(t);
@@ -68,14 +74,17 @@
     box.textContent = "";
     const list = (byModel || []).slice(0, 6);
     if (!list.length) { box.append(e("div", "frt-empty", "还没有按模型的用量")); return; }
+    const total = (byModel || []).reduce((a, m) => a + (+m.requests || 0), 0) || 1;
+    box.append(e("h4", "frt-subhead", "模型 · Top"));
     const t = e("table", "frt-table");
     const hr = e("tr");
-    for (const h of ["模型", "请求", "Token", "费用"]) hr.append(e("th", "", h));
+    for (const h of ["模型", "请求", "占比", "Token", "费用"]) hr.append(e("th", "", h));
     const hd = e("thead"); hd.append(hr); t.append(hd);
     const tb = e("tbody");
     for (const m of list) {
       const r = e("tr");
-      r.append(e("td", "frt-mono", m.model), e("td", "", fmtInt(m.requests)), e("td", "", fmtInt(m.tokens)), e("td", "", fmtMoney(m.costUSD)));
+      r.append(e("td", "frt-mono", m.model), e("td", "", fmtInt(m.requests)), e("td", "", pct((+m.requests || 0) / total)),
+        e("td", "", fmtInt(m.tokens)), e("td", "", fmtMoney(m.costUSD)));
       tb.append(r);
     }
     t.append(tb); box.append(t);

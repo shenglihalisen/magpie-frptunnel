@@ -28,6 +28,9 @@
     const d = "M " + pad + "," + (height - pb) + " L " + pts.join(" L ") + " L " + (width - pad) + "," + (height - pb) + " Z";
     svg.append(sv("path", { d, class: "frt-chart-area" }));
     svg.append(sv("polyline", { points: pts.join(" "), fill: "none", class: "frt-chart-line" }));
+    const maxT = Math.max(1, ...s.map((x) => +x.tokens || 0));
+    const ptst = s.map((p, i) => x(i) + "," + (height - pb - (+p.tokens || 0) / maxT * (height - pad - pb))).join(" ");
+    svg.append(sv("polyline", { points: ptst, fill: "none", class: "frt-chart-line2" }));
     // baseline
     svg.append(sv("line", { x1: pad, y1: height - pb, x2: width - pad, y2: height - pb, class: "frt-chart-axis" }));
     // peak label
