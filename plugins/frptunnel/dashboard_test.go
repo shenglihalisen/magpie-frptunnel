@@ -13,7 +13,7 @@ func freshStats(t *testing.T) {
 	t.Cleanup(func() { defaultStats = old })
 }
 
-func TestBuildDashboardAggREGates(t *testing.T) {
+func TestBuildDashboardAggregates(t *testing.T) {
 	freshStats(t)
 	now := time.Date(2026, 12, 19, 16, 30, 0, 0, time.Local)
 	defaultStats.Add(CallStat{Time: now.Add(-2 * time.Hour), Method: "POST", Path: "/v1/chat/completions", Model: "m1", KeyID: "k1", KeyName: "A", Status: 200, LatencyMS: 100, PromptTokens: 10, CompletionTokens: 5, CostUSD: 0.01})

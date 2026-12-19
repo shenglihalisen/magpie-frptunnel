@@ -21,7 +21,9 @@ func (s *Stats) LoadPersisted() {
 	}
 	cutoff := time.Now().Add(-statsKeep)
 	loaded := make([]CallStat, 0, 256)
-	for _, line := range strings.Split(string(b), "\n") {
+	kept := make([]string, 0, 256)
+	lines := strings.Split(string(b), "\n")
+	for _, line := range lines {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -31,11 +33,18 @@ func (s *Stats) LoadPersisted() {
 			continue
 		}
 		loaded = append(loaded, c)
+		kept = append(kept, line)
+	}
+	if len(kept) != len(strings.Split(strings.TrimSpace(string(b)), "\n")) {
+		_ = os.WriteFile(statsFile(), []byte(strings.Join(kept, "\n")+"\n"), 0o600) // drop old lines
 	}
 	if len(loaded) == 0 {
 		return
 	}
 	s.mu.Lock()
+	if s.max > 0 && len(loaded) > s.max {
+		loaded = loaded[len(loaded)-s.max:]
+	}
 	if len(s.calls) == 0 {
 		s.calls = loaded
 		for _, c := range loaded {
