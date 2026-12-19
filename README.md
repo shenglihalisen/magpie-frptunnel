@@ -5,6 +5,10 @@
 > 这是 **magpie 源码 overlay**（`pluginrt` 内置插件）：实际功能来自 Go 源码，按下面的「安装」把 overlay 覆盖到 magpie 源码里重编即可。
 > `index.js` 只是 GitHub `magpie-plugin` topic 列表的占位空插件入口（让列表能识别），不含功能。
 
+## 作为 magpie 社区页面插件（侧边栏「插件」组）
+
+本目录可以 `magpie plugin add <本目录>` 作为社区插件装进 magpie：`package.json` 的 `magpie.page` 指向 `page/index.html`，安装后**侧边栏「插件」分组**会显示「FRP tunnel」，点开就是设置页（`autoStart` / `checkEverySec` / `frpcConfig`，存在 magpie 插件 options 里）。该社区页只负责设置界面；真正的 frptunnel 网关功能要按上面的源码 overlay 重编。
+
 ## 功能
 
 - **专用 API 网关**：`gateway.New().Handler()`（magpie 主网关 Handler 同进程复用）+ 插件自己的闸门：
