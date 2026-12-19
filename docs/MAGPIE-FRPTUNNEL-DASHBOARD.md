@@ -73,7 +73,7 @@ frptunnel 有两张脸，能力不同：
 │                      start,stop,logs,keys,selfcheck,dashboard,  │
 │                      calls}                                     │
 │ dashboard.go  聚合：KPI / series / byModel / byKey              │
-│ stats.go      环形缓冲（5000 条）+ 5 分钟桶 + 持久化            │
+│ stats.go      环形缓冲（5000 条）+ 24 分钟/1 小时桶 + 持久化            │
 │ gate.go       serveGate: 计时、status、usage → 记一条 CallStat │
 │ manager.go    听 localPort、frpc 子进程、状态                   │
 └────────────────────────────────────────────────────────────────┘
@@ -133,7 +133,7 @@ frptunnel 有两张脸，能力不同：
 - 每张卡：大数字 + 小标题 + 下方 sparkline（`series[i].requests` mini 折线），没有数据时显示 `—`。
 
 ### 5.3 流量图（24h/7d 切换）
-- `series[]`：`{t, requests, tokens, costUSD, errors}`，24h=5 分钟桶（288 点，图只画 60 个点 → 聚合），7d=1 小时桶（168）。
+- `series[]`：`{t, requests, tokens, costUSD, errors}`，24h=24 分钟桶（60 点），7d=1 小时桶（168）。
 - 用单张 inline `<svg>`：面积折线 requests + 折线 tokens（右轴）；hover tooltip。不引库。
 - 头部带 `24h | 7d` 分段按钮（默认 24h）。
 
@@ -245,7 +245,7 @@ type CallStat struct {
 - **存储**：`DataDir()/stats/`（0600）：
   - 内存 ring `[]CallStat`，容量 5000（`state` 不必持久）
   - 滚动聚合：分钟/小时桶（struct {Requests,Tokens,Cost,Errors int}），启动时读；每次 record 更新
-  - 盘上 `stats/YYYY-MM-DD.json`：每日 KPI + 1440 分钟桶（只存聚合，不存明细）；保留 14 天，写时 0600；每天 00:05 轮转。
+  - 盘上 `stats/calls.jsonl`：每行一个 CallStat（无正文），保留 14 天；启动时 LoadPersisted 读回 ring，0600。
 - **KPI 定义**：
   - `requests = len(all)`（range 内）
   - `successRate = status<400 / total`（`null` when 0）
@@ -346,7 +346,7 @@ let state = { range: "24h", tab: "overview", dash: null, loading: true, timer: 0
 
 1. 是否两壳都做？**建议**：内置版做全量 dashboard；社区页 `page/` 只做 lite（options 表单），数据版另议。
 2. 时间范围公开 `24h | 7d | all`? **建议**：默认 24h，做前两档。
-3. 历史数据保存天数：**14 天**，只存聚合。
+3. 历史数据保存天数：**14 天**（calls.jsonl 逐条，无正文）。
 4. 要不要加导出（CSV）? **建议**：Phase 2。
 5. 是否显示主网关（3425）的实时状态? **建议**：顶栏一个只读 pill（来自 `/api/state`）。
 ---

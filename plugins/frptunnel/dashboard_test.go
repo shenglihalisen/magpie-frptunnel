@@ -33,7 +33,7 @@ func TestBuildDashboardAggREGates(t *testing.T) {
 	if d.KPI.P95Ms != 300 {
 		t.Fatalf("p95 %d", d.KPI.P95Ms)
 	}
-	if len(d.Series) != 288 {
+	if len(d.Series) != 60 {
 		t.Fatalf("series len %d", len(d.Series))
 	}
 	sum := 0

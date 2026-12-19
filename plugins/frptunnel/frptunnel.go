@@ -60,6 +60,7 @@ func Apply(c *pluginrt.Ctx) error {
 	s.SetSettings(SettingsFromCtx(c.Config))
 	c.MountHTTP("/api/frptunnel/", frptunnelHTTP())
 	c.OnDispose(func() { s.Stop() })
+	defaultStats.LoadPersisted()
 	return s.Apply()
 }
 

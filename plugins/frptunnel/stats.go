@@ -26,21 +26,22 @@ type CallStat struct {
 
 // Stats is the in-memory call ring (last max entries) the dashboard aggregates.
 type Stats struct {
-	mu    sync.Mutex
-	next  uint64
-	calls []CallStat
-	max   int
+	mu      sync.Mutex
+	next    uint64
+	calls   []CallStat
+	max     int
+	persist bool
 }
 
 func NewStats() *Stats { return &Stats{max: 5000} }
 
-// defaultStats is the process-wide ring the gate appends to.
-var defaultStats = NewStats()
+// defaultStats is the process-wide ring the gate appends to. persist writes
+// each CallStat to DataDir()/stats/calls.jsonl (14 days kept).
+var defaultStats = &Stats{max: 5000, persist: true}
 
 // Add appends a call with the next id and drops the oldest over max.
 func (s *Stats) Add(c CallStat) CallStat {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if c.Time.IsZero() {
 		c.Time = time.Now()
 	}
@@ -49,6 +50,10 @@ func (s *Stats) Add(c CallStat) CallStat {
 	s.calls = append(s.calls, c)
 	if s.max > 0 && len(s.calls) > s.max {
 		s.calls = s.calls[len(s.calls)-s.max:]
+	}
+	s.mu.Unlock()
+	if s.persist {
+		persistCall(c)
 	}
 	return c
 }

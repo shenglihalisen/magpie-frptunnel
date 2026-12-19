@@ -67,9 +67,9 @@ type DashboardResponse struct {
 func rangeSpec(rng string) (time.Duration, time.Duration, error) {
 	switch rng {
 	case "", "24h":
-		return 24 * time.Hour, 5 * time.Minute, nil
+		return 24 * time.Hour, 24 * time.Minute, nil // 60 points
 	case "7d":
-		return 7 * 24 * time.Hour, time.Hour, nil
+		return 7 * 24 * time.Hour, time.Hour, nil // 168 points
 	default:
 		return 0, 0, fmt.Errorf("invalid range %q", rng)
 	}
@@ -289,7 +289,7 @@ func CallsPage(limit int, before uint64) ([]CallStat, uint64) {
 			break
 		}
 	}
-	if len(out) == 0 {
+	if len(out) == 0 || len(out) < limit {
 		return out, 0
 	}
 	return out, out[len(out)-1].ID

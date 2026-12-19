@@ -66,8 +66,16 @@ magpie.plugin("frptunnel", (ctx) => {
     }));
   }
 
+  async function loadMainGateway() {
+    try {
+      const s = await j("/api/state");
+      const el = $id("frtMainPill");
+      if (el && s && s.gateway) el.textContent = "主网关 " + s.gateway + " ●";
+    } catch {}
+  }
+
   async function refreshAll() {
-    await Promise.all([loadState(), loadDashboard(), loadKeys(), loadCalls()]);
+    await Promise.all([loadState(), loadDashboard(), loadKeys(), loadCalls(), loadMainGateway()]);
   }
 
   async function preview(text, name) {
@@ -86,6 +94,7 @@ magpie.plugin("frptunnel", (ctx) => {
     <h1>FRP Tunnel</h1>
     <span id="frtStatusPill" class="frt-status-pill">…</span>
     <span id="frtSub" class="frt-sub"></span>
+    <span id="frtMainPill" class="frt-sub"></span>
     <div class="frt-actions"><button class="frt-btn" id="frtRefreshBtn">刷新</button></div>
   </header>
   <section id="frtKpis" class="frt-kpis"></section>
