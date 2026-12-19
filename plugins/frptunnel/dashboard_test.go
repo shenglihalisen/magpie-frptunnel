@@ -33,6 +33,12 @@ func TestBuildDashboardAggregates(t *testing.T) {
 	if d.KPI.P95Ms != 300 {
 		t.Fatalf("p95 %d", d.KPI.P95Ms)
 	}
+	if d.KPI.AvgMs != 200 || d.KPI.P50Ms != 200 || d.KPI.MaxMs != 300 {
+		t.Fatalf("latency stats %+v", d.KPI)
+	}
+	if d.StatusCounts["2xx"] != 2 || d.StatusCounts["5xx"] != 1 {
+		t.Fatalf("statusCounts %v", d.StatusCounts)
+	}
 	if len(d.Series) != 60 {
 		t.Fatalf("series len %d", len(d.Series))
 	}

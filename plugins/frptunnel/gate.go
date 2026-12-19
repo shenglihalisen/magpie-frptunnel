@@ -129,12 +129,15 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 	rw := &statusSpy{ResponseWriter: w, status: 200}
 	w = rw
 	rec := CallStat{Time: t0, Method: r.Method, Path: r.URL.Path}
+	selfcheck := r.Header.Get(selfCheckHeader) == "1"
 	defer func() {
 		rec.Status = rw.status
 		rec.LatencyMS = int(time.Since(t0).Milliseconds())
 		rec.Stream = strings.Contains(strings.ToLower(rw.Header().Get("Content-Type")), "text/event-stream")
 		rec.ErrorCode = spyErrorCode(rw.body)
-		defaultStats.Add(rec)
+		if !selfcheck { // the plugin's own gate-probe is not a client call
+			defaultStats.Add(rec)
+		}
 	}()
 
 	// browser pages are not tunnel clients

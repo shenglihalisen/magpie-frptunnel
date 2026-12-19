@@ -334,3 +334,13 @@
 ## 13. 实施状态
 
 - 核心实现与本地验证完成（过程与部署细节仅留内部记录，不随文档发布）。
+
+---
+
+## 14. v4.2 更新：隧道专用代理与自检
+
+- 新设置 `tunnelProxy`（Settings，默认空）：只给 frpc 用的 HTTP 代理 URL，如 `http://127.0.0.1:7890`。**不影响 magpie 模型流量**；空则沿用 magpie 的代理环境。
+- 实现：`WithTunnelProxy(text, proxy)` 在派生副本 `configs/<id>.runtime.toml` 的顶部加 `transport.proxyURL = "..."`；原导入配置从不改。`POST /api/frptunnel/reload-settings` 立即套用并重启 frpc。
+- 自检 `connect_failed` 只看**本次启动之后**的日志（`LastIndex("start frpc service for config file")` 之后），不再被以前的超时旧行误报。
+- 每次 Start 成功清 `lastErr`。
+- 验证：设 `tunnelProxy=http://127.0.0.1:7890` 时生成 runtime 配置并尝试（该端口当时也不通，已清空回直连）；清空后 selfcheck `level: ok`，state `running lastErr=''`。

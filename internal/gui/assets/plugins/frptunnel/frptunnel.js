@@ -33,7 +33,9 @@ magpie.plugin("frptunnel", (ctx) => {
     const lg = $id("frtChartLegend");
     if (lg && dash) {
       const sum = (k) => (dash.series || []).reduce((a, p) => a + (+p[k] || 0), 0);
-      lg.textContent = "请求 " + sum("requests").toLocaleString() + " · Token " + sum("tokens").toLocaleString();
+      const sc = dash.statusCounts || {};
+      lg.textContent = "请求 " + sum("requests").toLocaleString() + " · Token " + sum("tokens").toLocaleString() +
+        " · 2xx " + (sc["2xx"] || 0) + " / 4xx " + (sc["4xx"] || 0) + " / 5xx " + (sc["5xx"] || 0);
     }
     if (dash && window.frptunnelChart) box.append(window.frptunnelChart.area(dash.series, { width: 880, height: 180 }));
   }

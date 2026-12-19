@@ -36,6 +36,7 @@
     for (const [label, value, vals] of defs) {
       const c = e("div", "frt-kpi");
       c.append(e("div", "frt-kpi-label", label), e("div", "frt-kpi-value", value));
+      if (label === "p95 时延" && k.avgMs != null) c.append(e("div", "frt-kpi-sub", "平均 " + fmtInt(k.avgMs) + " · p50 " + fmtInt(k.p50Ms) + " · 最大 " + fmtInt(k.maxMs) + " ms"));
       if (vals && vals.some((v) => v != null)) c.append(spark(vals.map((v) => v == null ? 0 : v)));
       box.append(c);
     }

@@ -15,6 +15,9 @@ type DashboardKPI struct {
 	ActiveConcurrency int      `json:"activeConcurrency"`
 	MaxConcurrency    int      `json:"maxConcurrency"`
 	P95Ms             int      `json:"p95Ms"`
+	AvgMs             int      `json:"avgMs"`
+	P50Ms             int      `json:"p50Ms"`
+	MaxMs             int      `json:"maxMs"`
 }
 
 // SeriesPoint is one bucket of the traffic chart.
@@ -24,6 +27,7 @@ type SeriesPoint struct {
 	Tokens   int     `json:"tokens"`
 	CostUSD  float64 `json:"costUSD"`
 	Errors   int     `json:"errors"`
+	AvgMs    int     `json:"avgMs,omitempty"`
 }
 
 type ModelStat struct {
@@ -51,17 +55,18 @@ type TunnelInfo struct {
 
 // DashboardResponse is GET /api/frptunnel/dashboard.
 type DashboardResponse struct {
-	When       string        `json:"when"`
-	Range      string        `json:"range"`
-	Status     string        `json:"status"`
-	ServerAddr string        `json:"serverAddr,omitempty"`
-	ServerPort int           `json:"serverPort,omitempty"`
-	KPI        DashboardKPI  `json:"kpi"`
-	Series     []SeriesPoint `json:"series"`
-	ByModel    []ModelStat   `json:"byModel"`
-	ByKey      []KeyStat     `json:"byKey"`
-	Tunnels    []TunnelInfo  `json:"tunnels"`
-	UpdatedAt  string        `json:"updatedAt"`
+	When         string         `json:"when"`
+	Range        string         `json:"range"`
+	Status       string         `json:"status"`
+	ServerAddr   string         `json:"serverAddr,omitempty"`
+	ServerPort   int            `json:"serverPort,omitempty"`
+	KPI          DashboardKPI   `json:"kpi"`
+	Series       []SeriesPoint  `json:"series"`
+	ByModel      []ModelStat    `json:"byModel"`
+	ByKey        []KeyStat      `json:"byKey"`
+	Tunnels      []TunnelInfo   `json:"tunnels"`
+	StatusCounts map[string]int `json:"statusCounts"`
+	UpdatedAt    string         `json:"updatedAt"`
 }
 
 func rangeSpec(rng string) (time.Duration, time.Duration, error) {
@@ -108,6 +113,7 @@ func BuildDashboard(rng string, now time.Time) (DashboardResponse, error) {
 
 	total, success, tokens, cost := 0, 0, 0, 0.0
 	durs := make([]int, 0, len(ins))
+	statusCounts := map[string]int{"2xx": 0, "3xx": 0, "4xx": 0, "5xx": 0}
 	for _, c := range ins {
 		total++
 		if c.Status < 400 {
@@ -116,12 +122,30 @@ func BuildDashboard(rng string, now time.Time) (DashboardResponse, error) {
 		tokens += c.PromptTokens + c.CompletionTokens
 		cost += c.CostUSD
 		durs = append(durs, c.LatencyMS)
+		switch {
+		case c.Status >= 500:
+			statusCounts["5xx"]++
+		case c.Status >= 400:
+			statusCounts["4xx"]++
+		case c.Status >= 300:
+			statusCounts["3xx"]++
+		default:
+			statusCounts["2xx"]++
+		}
 	}
+	out.StatusCounts = statusCounts
 	out.KPI.Requests, out.KPI.Tokens, out.KPI.CostUSD = total, tokens, cost
 	if total > 0 {
 		sr := float64(success) / float64(total)
 		out.KPI.SuccessRate = &sr
 		out.KPI.P95Ms = p95(durs)
+		sum := 0
+		for _, d := range durs {
+			sum += d
+		}
+		out.KPI.AvgMs = sum / total
+		out.KPI.P50Ms = p50(durs)
+		out.KPI.MaxMs = maxInt(durs)
 	}
 	out.Tunnels = tunnelInfos()
 	if st, err := ReadState(); err == nil && st.Current != "" {
@@ -140,6 +164,8 @@ func makeSeries(now, start time.Time, dur, bucket time.Duration, calls []CallSta
 		return []SeriesPoint{}
 	}
 	out := make([]SeriesPoint, n)
+	latSum := make([]int, n)
+	latN := make([]int, n)
 	for i := range out {
 		out[i].T = start.Add(time.Duration(i) * bucket).Format(time.RFC3339)
 	}
@@ -154,8 +180,15 @@ func makeSeries(now, start time.Time, dur, bucket time.Duration, calls []CallSta
 		out[i].Requests++
 		out[i].Tokens += c.PromptTokens + c.CompletionTokens
 		out[i].CostUSD += c.CostUSD
+		latSum[i] += c.LatencyMS
+		latN[i]++
 		if c.Status >= 400 {
 			out[i].Errors++
+		}
+	}
+	for i := range out {
+		if latN[i] > 0 {
+			out[i].AvgMs = latSum[i] / latN[i]
 		}
 	}
 	return out
@@ -222,6 +255,24 @@ func p95(d []int) int {
 		i = len(d) - 1
 	}
 	return d[i]
+}
+
+func p50(d []int) int {
+	if len(d) == 0 {
+		return 0
+	}
+	sort.Ints(d)
+	return d[(len(d)-1)/2]
+}
+
+func maxInt(d []int) int {
+	m := 0
+	for _, v := range d {
+		if v > m {
+			m = v
+		}
+	}
+	return m
 }
 
 func currentTunnelStatus() string {

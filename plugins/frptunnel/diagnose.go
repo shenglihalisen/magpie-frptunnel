@@ -186,9 +186,13 @@ func dialOK(port int) bool {
 	return true
 }
 
+const selfCheckHeader = "X-Magpie-Frptunnel-Selfcheck"
+
 func probeNoKey(port int) int {
 	cl := &http.Client{Timeout: 800 * time.Millisecond, Transport: &http.Transport{Proxy: nil}}
-	resp, err := cl.Get(fmt.Sprintf("http://127.0.0.1:%d/v1/models", port))
+	req, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/v1/models", port), nil)
+	req.Header.Set(selfCheckHeader, "1")
+	resp, err := cl.Do(req)
 	if err != nil {
 		return 0
 	}
