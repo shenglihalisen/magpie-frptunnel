@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -64,6 +65,9 @@ func servePluginHTTP(w http.ResponseWriter, r *http.Request) {
 		n := 200
 		if q := r.URL.Query().Get("tail"); q != "" {
 			fmt.Sscanf(q, "%d", &n)
+		}
+		if n < 1 || n > 2000 {
+			n = 200
 		}
 		writeJSONStatus(w, 200, map[string]any{"log": LogTail(logPath(), n)})
 	case p == "/selfcheck":
@@ -279,12 +283,26 @@ func readHistory() []map[string]string {
 }
 
 // serveEvents is the dashboard's SSE stream: a dashboard JSON snapshot every 2s.
+var (
+	sseMu sync.Mutex
+	sseN  int
+)
+
 func serveEvents(w http.ResponseWriter, r *http.Request) {
 	f, ok := w.(http.Flusher)
 	if !ok {
 		writeJSONStatus(w, 500, map[string]any{"error": "streaming unsupported"})
 		return
 	}
+	sseMu.Lock()
+	if sseN >= 8 {
+		sseMu.Unlock()
+		writeJSONStatus(w, 429, map[string]any{"error": "too many event streams"})
+		return
+	}
+	sseN++
+	sseMu.Unlock()
+	defer func() { sseMu.Lock(); sseN--; sseMu.Unlock() }()
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")

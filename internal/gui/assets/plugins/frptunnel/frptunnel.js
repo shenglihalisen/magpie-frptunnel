@@ -218,10 +218,13 @@ magpie.plugin("frptunnel", (ctx) => {
       j("/api/frptunnel/logs?tail=200").then((r) => { lastLogs = r.log || ""; paintLogs(); }).catch(() => {});
     },
     open() {
-      if (!timer) timer = setInterval(refreshAll, 5000);
-      if (window.EventSource && !es) { es = new EventSource("/api/frptunnel/events"); es.onmessage = (e) => { try { dash = JSON.parse(e.data); paintDash(); } catch {} }; }
+      if (window.EventSource && !es) {
+        es = new EventSource("/api/frptunnel/events");
+        es.onmessage = (e) => { try { dash = JSON.parse(e.data); paintDash(); } catch {} };
+        es.onerror = () => { if (es) { es.close(); es = null; } if (!timer) timer = setInterval(refreshAll, 5000); };
+      } else if (!timer) timer = setInterval(refreshAll, 5000);
       refreshAll();
     },
-    leave() { if (timer) { clearInterval(timer); timer = 0; } },
+    leave() { if (timer) { clearInterval(timer); timer = 0; } if (es) { es.close(); es = null; } },
   });
 });

@@ -19,17 +19,31 @@ import (
 type gateState struct {
 	mu     sync.Mutex
 	flight map[string]int
+	total  int
+	// invalid-auth token bucket: bursts of 120, refilled 20/s
+	badTokens float64
+	badLast   time.Time
 }
 
-func newGateState() *gateState { return &gateState{flight: map[string]int{}} }
+const (
+	globalMaxFlight = 64
+	badBurst        = 120.0
+	badPerSec       = 20.0
+)
+
+func newGateState() *gateState { return &gateState{flight: map[string]int{}, badTokens: badBurst} }
 
 func (g *gateState) acquire(id string, max int) bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.total >= globalMaxFlight {
+		return false
+	}
 	if max > 0 && g.flight[id] >= max {
 		return false
 	}
 	g.flight[id]++
+	g.total++
 	return true
 }
 
@@ -39,16 +53,36 @@ func (g *gateState) release(id string) {
 	if g.flight[id] > 0 {
 		g.flight[id]--
 	}
+	if g.total > 0 {
+		g.total--
+	}
+}
+
+// allowInvalid rate-limits requests that carry no valid key, so an
+// unauthenticated flood cannot burn CPU or fill the stats ring.
+func (g *gateState) allowInvalid() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	now := time.Now()
+	if g.badLast.IsZero() {
+		g.badLast = now
+	}
+	g.badTokens += now.Sub(g.badLast).Seconds() * badPerSec
+	if g.badTokens > badBurst {
+		g.badTokens = badBurst
+	}
+	g.badLast = now
+	if g.badTokens < 1 {
+		return false
+	}
+	g.badTokens--
+	return true
 }
 
 func (g *gateState) activeCount() int {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	n := 0
-	for _, v := range g.flight {
-		n += v
-	}
-	return n
+	return g.total
 }
 
 // newGatewayHandler makes the dedicated API gateway: the main gateway's
@@ -135,7 +169,7 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 		rec.LatencyMS = int(time.Since(t0).Milliseconds())
 		rec.Stream = strings.Contains(strings.ToLower(rw.Header().Get("Content-Type")), "text/event-stream")
 		rec.ErrorCode = spyErrorCode(rw.body)
-		if !selfcheck { // the plugin's own gate-probe is not a client call
+		if !selfcheck && rec.KeyID != "" { // only authenticated calls: an unauthenticated flood must not burn the ring/disk
 			defaultStats.Add(rec)
 		}
 	}()
@@ -159,11 +193,19 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 	}
 	secret := gateSecret(r)
 	if secret == "" {
+		if !st.allowInvalid() {
+			bad(w, http.StatusTooManyRequests, "rate_limit_error", "too_many_invalid_requests", "too many requests without a valid key; slow down")
+			return
+		}
 		bad(w, http.StatusUnauthorized, "authentication_error", "tunnel_key_required", "no API key was sent: send a plugin key (sk-frp-...) as Authorization: Bearer <key> or x-api-key")
 		return
 	}
 	key, ok := FindKeyBySecret(secret)
 	if !ok {
+		if !st.allowInvalid() {
+			bad(w, http.StatusTooManyRequests, "rate_limit_error", "too_many_invalid_requests", "too many requests without a valid key; slow down")
+			return
+		}
 		bad(w, http.StatusUnauthorized, "authentication_error", "invalid_api_key", "the API key is not an enabled tunnel key")
 		return
 	}
