@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FRP tunnel</title>
+<link rel="stylesheet" href="style.css">
+<script src="_magpie/bridge.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<h1>FRP 隧道 · 设置</h1>
+<p class="note">magpie-frptunnel 的插件页设置（保存在 magpie 的插件选项中）。</p>
+<form id="frtForm">
+  <label class="row"><span>随 magpie 启动隧道（autoStart）</span><input id="autoStart" type="checkbox"></label>
+  <label class="row"><span>自我检测间隔（秒，checkEverySec，0 为关闭）</span><input id="checkEverySec" type="number" min="0" max="3600" step="1"></label>
+  <label class="row"><span>frpc 配置（本地保存，不会上传）</span><textarea id="frpcConfig" rows="8" placeholder="serverAddr = ...&#10;serverPort = ...&#10;[[proxies]]&#10;..."></textarea></label>
+  <div class="row"><button id="save" type="submit">保存设置</button><span id="msg"></span></div>
+</form>
+</body>
+</html>
