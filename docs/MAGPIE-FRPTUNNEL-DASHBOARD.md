@@ -1,6 +1,6 @@
 # MAGPIE FRP TUNNEL DASHBOARD — 技术方案 v1
 
-> 状态：草案（待确认后开工）  ·  2026-12-19
+> 状态：已实施（v1，2026-12-19）  ·  2026-12-19
 > 前置：`MAGPIE-FRP-PLUGIN.md`（v4.1，frptunnel 内置插件本体）
 
 ## 0. 一句话
