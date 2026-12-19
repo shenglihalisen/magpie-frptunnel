@@ -2,8 +2,8 @@
 
 **magpie 的「FRP 隧道」内置插件**：给 frp 隧穿开一个专用 API 网关——独立 API key、允许的模型、限量、并发；内嵌 frpc；自我检测；回滚。
 
-> 这是 **magpie 源码 overlay**（`pluginrt` 内置插件），不是 npm/OpenCode 社区插件，不能用 `magpie plugin add` 安装。
-> 把 `plugins/`、`internal/` 里的文件覆盖到 magpie 源码相应位置后按 README 的「安装」重编即可。
+> 这是 **magpie 源码 overlay**（`pluginrt` 内置插件）：实际功能来自 Go 源码，按下面的「安装」把 overlay 覆盖到 magpie 源码里重编即可。
+> `index.js` 只是 GitHub `magpie-plugin` topic 列表的占位空插件入口（让列表能识别），不含功能。
 
 ## 功能
 
