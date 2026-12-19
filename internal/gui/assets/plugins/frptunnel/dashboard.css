@@ -42,7 +42,7 @@
 .frt-bar-fill.frt-red { background: var(--red, #c62828); }
 .frt-bar-fill.frt-amber { background: var(--amber, #9a6700); }
 .frt-chart { width: 100%; height: 190px; display: block; }
-.frt-chart-area { fill: color-mix(in srgb, var(--accent, #4f46e5) 18%, transparent); }
+.frt-chart-area { fill: var(--accent-soft, #eeedfd); opacity: .75; }
 .frt-chart-line { stroke: var(--accent, #4f46e5); stroke-width: 2; stroke-linejoin: round; }
 .frt-chart-axis { stroke: var(--line, #ddd); stroke-width: 1; }
 .frt-chart-label { fill: var(--muted, #888); font-size: 10px; }
