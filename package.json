@@ -25,7 +25,10 @@
       "file": "page/index.html",
       "icon": "page/icon.svg"
     },
-    "permissions": []
+    "permissions": [
+      "usage:summary",
+      "providers:list"
+    ]
   },
   "type": "module",
   "main": "./index.js",

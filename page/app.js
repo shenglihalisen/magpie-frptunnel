@@ -1,5 +1,5 @@
-// FRP tunnel page settings: read the plugin's own options through the
-// page bridge and save them back (magpie.options.get / set).
+// FRP tunnel community page: its own options (magpie.options) and the
+// pagebridge reads its package.json magpie.permissions declares (usage, providers).
 (async () => {
   await magpie.ready;
   const $ = (id) => document.getElementById(id);
@@ -8,6 +8,19 @@
   $("autoStart").checked = !!opts.autoStart;
   $("checkEverySec").value = Number.isFinite(+opts.checkEverySec) ? +opts.checkEverySec : 60;
   $("frpcConfig").value = typeof opts.frpcConfig === "string" ? opts.frpcConfig : "";
+
+  try {
+    const s = await magpie.read("usage:summary", { period: "today" });
+    $("uCalls").textContent = Number.isFinite(+s.calls) ? (+s.calls).toLocaleString() : "—";
+    $("uTokens").textContent = Number.isFinite(+s.input) ? (+s.input + +s.output).toLocaleString() : "—";
+    $("uCost").textContent = Number.isFinite(+s.cost) ? "$" + (+s.cost).toFixed(4) : "—";
+  } catch {}
+  try {
+    const p = await magpie.read("providers:list");
+    const n = Array.isArray(p) ? p.length : Array.isArray(p?.providers) ? p.providers.length : 0;
+    $("pCount").textContent = n ? String(n) : "—";
+  } catch {}
+
   $("frtForm").onsubmit = async (ev) => {
     ev.preventDefault();
     const next = {
