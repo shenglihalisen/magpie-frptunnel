@@ -33,3 +33,34 @@ func TestGateGlobalFlightCap(t *testing.T) {
 		t.Fatal("release")
 	}
 }
+
+func TestTryAcquireReservesMaxRequests(t *testing.T) {
+	st := newGateState()
+	k := &Key{ID: "k1", MaxConcurrency: 4, Limit: KeyLimit{MaxRequests: 1}}
+	if code, ok := st.tryAcquire(k); code != "" || !ok {
+		t.Fatalf("first: %q %v", code, ok)
+	}
+	if code, ok := st.tryAcquire(k); ok || code != "quota_exhausted" {
+		t.Fatalf("second should be quota_exhausted: %q %v", code, ok)
+	}
+	st.release("k1")
+	if code, ok := st.tryAcquire(k); code != "" || !ok {
+		t.Fatalf("after release: %q %v", code, ok)
+	}
+	st.release("k1")
+}
+
+func TestReserveBodyBudget(t *testing.T) {
+	st := newGateState()
+	if !st.reserveBody(1 << 20) {
+		t.Fatal("first body")
+	}
+	if st.reserveBody(globalBodyBudget) {
+		t.Fatal("budget not enforced")
+	}
+	st.releaseBody(1 << 20)
+	if !st.reserveBody(globalBodyBudget) {
+		t.Fatal("budget after release")
+	}
+	st.releaseBody(globalBodyBudget)
+}

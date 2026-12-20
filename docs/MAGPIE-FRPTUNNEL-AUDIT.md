@@ -34,3 +34,15 @@ Dashboard API（/api/frptunnel/*，4430 GUI 上）、stats 存储、SSE、日志
 - frp 网关收到的 remote 都是 127.0.0.1，无法按来源 IP 限；已用全局桶。
 - 64MiB body 上限仍高（×global 64=高内存最坏）；如果再做可下到 8–16MiB。
 - `stats/calls.jsonl.1` 在重启后不读回（保守丢弃比读坏好）。
+
+---
+
+## 二次审查（12-20）：残余问题已修
+
+1. 配额 TOCTOU — `gateState.tryAcquire(key)` 在同一个锁里看 `used + pending` 并预留 `pending[id]++`；`maxRequests` 并发不再超发（`TestTryAcquireReservesMaxRequests`）。
+2. 请求超时 — `context.WithTimeout(r.Context(), 30 * time.Minute)` 覆盖 `next.ServeHTTP`；慢请求 30 分钟后自动断。
+3. 请求体 — `maxBody` 64MiB → 16MiB；`gateState.reserveBody/releaseBody` 全局 128MiB body 预算，超限 429 `body_budget_exhausted`。
+4. SSE range — `/api/frptunnel/events?range=` 生效，前端 EventSource 带 range，切 range 时重建（不再被 2s 后的 24h 覆盖）。
+5. 告警 — 增加 MaxTokens / MaxCostUSD 的 80%/90% 阈值。
+6. stats 轮转 — `LoadPersisted` 先读 `calls.jsonl.1` 再读主文件，合并排序后写回并删 .1，不丢数据。
+7. 小项 — `gateState.invalidCount()` → dashboard `invalidAuth`（页面显示「已拦截无效 Key 请求 N 次」）；`LogTail` 改为从文件尾按 64KiB 块读，不再整文件 `os.ReadFile`。

@@ -2,6 +2,7 @@ package frptunnel
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,21 +18,28 @@ import (
 
 // gateState is the per-process gate state: the per-key concurrency counts.
 type gateState struct {
-	mu     sync.Mutex
-	flight map[string]int
-	total  int
+	mu      sync.Mutex
+	flight  map[string]int
+	pending map[string]int
+	total   int
+	bodyUse int64
+	invalid int64
 	// invalid-auth token bucket: bursts of 120, refilled 20/s
 	badTokens float64
 	badLast   time.Time
 }
 
 const (
-	globalMaxFlight = 64
-	badBurst        = 120.0
-	badPerSec       = 20.0
+	globalMaxFlight    = 64
+	badBurst           = 120.0
+	badPerSec          = 20.0
+	globalBodyBudget   = 128 << 20
+	gateRequestTimeout = 30 * time.Minute
 )
 
-func newGateState() *gateState { return &gateState{flight: map[string]int{}, badTokens: badBurst} }
+func newGateState() *gateState {
+	return &gateState{flight: map[string]int{}, pending: map[string]int{}, badTokens: badBurst}
+}
 
 func (g *gateState) acquire(id string, max int) bool {
 	g.mu.Lock()
@@ -47,15 +55,63 @@ func (g *gateState) acquire(id string, max int) bool {
 	return true
 }
 
+// tryAcquire reserves a per-key quota request slot and a concurrency slot in
+// one lock so concurrent requests cannot all pass a maxRequests check.
+func (g *gateState) tryAcquire(k *Key) (string, bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.total >= globalMaxFlight {
+		return "concurrency_limit", false
+	}
+	if k.MaxConcurrency > 0 && g.flight[k.ID] >= k.MaxConcurrency {
+		return "concurrency_limit", false
+	}
+	if k.Limit.MaxRequests > 0 && k.Used.Requests+g.pending[k.ID] >= k.Limit.MaxRequests {
+		return "quota_exhausted", false
+	}
+	g.flight[k.ID]++
+	g.pending[k.ID]++
+	g.total++
+	return "", true
+}
+
 func (g *gateState) release(id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.flight[id] > 0 {
 		g.flight[id]--
 	}
+	if g.pending[id] > 0 {
+		g.pending[id]--
+	}
 	if g.total > 0 {
 		g.total--
 	}
+}
+
+func (g *gateState) reserveBody(n int) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.bodyUse+int64(n) > globalBodyBudget {
+		return false
+	}
+	g.bodyUse += int64(n)
+	return true
+}
+
+func (g *gateState) releaseBody(n int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.bodyUse -= int64(n)
+	if g.bodyUse < 0 {
+		g.bodyUse = 0
+	}
+}
+
+func (g *gateState) invalidCount() int64 {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.invalid
 }
 
 // allowInvalid rate-limits requests that carry no valid key, so an
@@ -63,6 +119,7 @@ func (g *gateState) release(id string) {
 func (g *gateState) allowInvalid() bool {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.invalid++
 	now := time.Now()
 	if g.badLast.IsZero() {
 		g.badLast = now
@@ -218,11 +275,20 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 	// Model whitelist: read the JSON body's model field.
 	var body []byte
 	if r.Method == http.MethodPost {
+		if r.ContentLength > maxBody {
+			bad(w, http.StatusRequestEntityTooLarge, "invalid_request_error", "request_too_large", "the request body is too large")
+			return
+		}
 		if r.Body != nil {
 			body = readLimited(w, r, maxBody)
 			if body == nil {
 				return
 			}
+			if !st.reserveBody(len(body)) {
+				bad(w, http.StatusTooManyRequests, "rate_limit_error", "body_budget_exhausted", "too much request body in flight; retry shortly")
+				return
+			}
+			defer st.releaseBody(len(body))
 		}
 		model, ok := bodyModel(body)
 		if !ok {
@@ -240,11 +306,18 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 		bad(w, http.StatusTooManyRequests, "rate_limit_error", "quota_exhausted", msg)
 		return
 	}
-	if !st.acquire(key.ID, key.MaxConcurrency) {
-		bad(w, http.StatusTooManyRequests, "rate_limit_error", "concurrency_limit", "too many requests in flight for this key")
+	if code, ok := st.tryAcquire(&key); !ok {
+		if code == "quota_exhausted" {
+			bad(w, http.StatusTooManyRequests, "rate_limit_error", "quota_exhausted", "request limit reached")
+		} else {
+			bad(w, http.StatusTooManyRequests, "rate_limit_error", "concurrency_limit", "too many requests in flight for this key")
+		}
 		return
 	}
 	defer st.release(key.ID)
+	ctx, cancel := context.WithTimeout(r.Context(), gateRequestTimeout)
+	defer cancel()
+	r = r.WithContext(ctx)
 
 	who := access.Identity{KeyID: "frp:" + key.ID, KeyName: key.Name, Models: key.Models}
 	if r.Method != http.MethodPost && body == nil {
@@ -268,7 +341,7 @@ func serveGate(w http.ResponseWriter, r *http.Request, next http.Handler, st *ga
 
 func readLimited(w http.ResponseWriter, r *http.Request, max int64) []byte {
 	if max <= 0 {
-		max = 64 << 20
+		max = 16 << 20
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, max)
 	b, err := io.ReadAll(r.Body)

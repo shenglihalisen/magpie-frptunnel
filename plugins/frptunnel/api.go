@@ -306,8 +306,12 @@ func serveEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	rng := r.URL.Query().Get("range")
+	if _, _, err := rangeSpec(rng); err != nil {
+		rng = "24h"
+	}
 	for {
-		d, err := BuildDashboard("24h", time.Now())
+		d, err := BuildDashboard(rng, time.Now())
 		if err == nil {
 			b, _ := json.Marshal(d)
 			fmt.Fprintf(w, "data: %s\n\n", b)

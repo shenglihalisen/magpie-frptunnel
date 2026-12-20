@@ -86,6 +86,7 @@ type DashboardResponse struct {
 	ErrorTop     []ErrorStat      `json:"errorTop"`
 	Prev         DashboardKPI     `json:"prev"`
 	Alerts       []DashboardAlert `json:"alerts"`
+	InvalidAuth  int64            `json:"invalidAuth"`
 	UpdatedAt    string           `json:"updatedAt"`
 }
 
@@ -201,6 +202,7 @@ func BuildDashboard(rng string, now time.Time) (DashboardResponse, error) {
 	}
 	out.Tunnels = tunnelInfos()
 	out.Alerts = dashboardAlerts(out.KPI)
+	out.InvalidAuth = defaultService.gate.invalidCount()
 	if st, err := ReadState(); err == nil && st.Current != "" {
 		if text, err := ReadConfig(st.Current); err == nil {
 			if c, err := ParseConfig(text); err == nil {
@@ -281,6 +283,22 @@ func dashboardAlerts(k DashboardKPI) []DashboardAlert {
 				out = append(out, DashboardAlert{"error", fmt.Sprintf("key %q 请求额度已用 %d%%", key.Name, p)})
 			} else if p >= 80 {
 				out = append(out, DashboardAlert{"warn", fmt.Sprintf("key %q 请求额度已用 %d%%", key.Name, p)})
+			}
+		}
+		if key.Limit.MaxTokens > 0 {
+			p := key.Used.Tokens * 100 / key.Limit.MaxTokens
+			if p >= 90 {
+				out = append(out, DashboardAlert{"error", fmt.Sprintf("key %q Token 额度已用 %d%%", key.Name, p)})
+			} else if p >= 80 {
+				out = append(out, DashboardAlert{"warn", fmt.Sprintf("key %q Token 额度已用 %d%%", key.Name, p)})
+			}
+		}
+		if key.Limit.MaxCostUSD > 0 {
+			p := int(key.Used.CostUSD * 100 / key.Limit.MaxCostUSD)
+			if p >= 90 {
+				out = append(out, DashboardAlert{"error", fmt.Sprintf("key %q 费用额度已用 %d%%", key.Name, p)})
+			} else if p >= 80 {
+				out = append(out, DashboardAlert{"warn", fmt.Sprintf("key %q 费用额度已用 %d%%", key.Name, p)})
 			}
 		}
 	}

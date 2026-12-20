@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 )
@@ -14,17 +15,22 @@ const maxStatsFileSize = 16 << 20
 func statsFile() string { return filepath.Join(DataDir(), "stats", "calls.jsonl") }
 
 // LoadPersisted reads the last 14 days of CallStat lines written by persistCall
-// into the ring (called when the plugin applies, once per process).
+// into the ring (called when the plugin applies, once per process). It reads
+// the rotated calls.jsonl.1 first so a rotation does not lose the old half.
 func (s *Stats) LoadPersisted() {
-	b, err := os.ReadFile(statsFile())
-	if err != nil {
-		return
+	files := []string{statsFile() + ".1", statsFile()}
+	var all []string
+	for _, p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		all = append(all, strings.Split(string(b), "\n")...)
 	}
 	cutoff := time.Now().Add(-statsKeep)
 	loaded := make([]CallStat, 0, 256)
 	kept := make([]string, 0, 256)
-	lines := strings.Split(string(b), "\n")
-	for _, line := range lines {
+	for _, line := range all {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
@@ -36,12 +42,14 @@ func (s *Stats) LoadPersisted() {
 		loaded = append(loaded, c)
 		kept = append(kept, line)
 	}
-	if len(kept) != len(strings.Split(strings.TrimSpace(string(b)), "\n")) {
-		_ = os.WriteFile(statsFile(), []byte(strings.Join(kept, "\n")+"\n"), 0o600) // drop old lines
+	if len(kept) != len(all) {
+		_ = os.WriteFile(statsFile(), []byte(strings.Join(kept, "\n")+"\n"), 0o600)
+		_ = os.Remove(statsFile() + ".1")
 	}
 	if len(loaded) == 0 {
 		return
 	}
+	sort.Slice(loaded, func(i, j int) bool { return loaded[i].Time.Before(loaded[j].Time) })
 	s.mu.Lock()
 	if s.max > 0 && len(loaded) > s.max {
 		loaded = loaded[len(loaded)-s.max:]

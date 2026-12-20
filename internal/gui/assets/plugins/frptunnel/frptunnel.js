@@ -53,7 +53,9 @@ magpie.plugin("frptunnel", (ctx) => {
     D.renderTunnels(dash);
     D.renderModels(dash.byModel);
     D.renderErrors(dash.errorTop || []);
-    D.renderAlerts(dash.alerts || []);
+    let alerts = dash.alerts || [];
+    if (dash.invalidAuth) alerts = [{ level: "warn", message: "已拦截无效 Key 请求 " + dash.invalidAuth + " 次" }].concat(alerts);
+    D.renderAlerts(alerts);
     drawChart();
     const up = $id("frtUpdated");
     if (up) up.textContent = "更新于 " + new Date(dash.updatedAt || Date.now()).toLocaleTimeString() + " · SSE 实时（2s）";
@@ -144,6 +146,15 @@ magpie.plugin("frptunnel", (ctx) => {
     if (r.ok) $id("frtApply").disabled = false;
   }
 
+  function connectES() {
+    if (!window.EventSource) return false;
+    if (es) es.close();
+    es = new EventSource("/api/frptunnel/events?range=" + encodeURIComponent(range));
+    es.onmessage = (e) => { try { dash = JSON.parse(e.data); paintDash(); } catch {} };
+    es.onerror = () => { if (es) { es.close(); es = null; } if (!timer) timer = setInterval(refreshAll, 5000); };
+    return true;
+  }
+
   ctx.slots.add("page", {
     key: "frptunnel",
     title: "FRP tunnel",
@@ -187,7 +198,7 @@ magpie.plugin("frptunnel", (ctx) => {
 </div>`,
     mount() {
       const repaint = () => { document.querySelectorAll("[data-frt-range]").forEach((b) => b.classList.toggle("on", b.dataset.frtRange === range)); };
-      document.querySelectorAll("[data-frt-range]").forEach((b) => { b.onclick = async () => { range = b.dataset.frtRange; repaint(); await loadDashboard(); }; });
+      document.querySelectorAll("[data-frt-range]").forEach((b) => { b.onclick = async () => { range = b.dataset.frtRange; repaint(); await loadDashboard(); if (es) connectES(); }; });
       repaint();
       $id("frtRefreshBtn").onclick = refreshAll;
       $id("frtReloadCalls").onclick = loadCalls;
@@ -218,11 +229,7 @@ magpie.plugin("frptunnel", (ctx) => {
       j("/api/frptunnel/logs?tail=200").then((r) => { lastLogs = r.log || ""; paintLogs(); }).catch(() => {});
     },
     open() {
-      if (window.EventSource && !es) {
-        es = new EventSource("/api/frptunnel/events");
-        es.onmessage = (e) => { try { dash = JSON.parse(e.data); paintDash(); } catch {} };
-        es.onerror = () => { if (es) { es.close(); es = null; } if (!timer) timer = setInterval(refreshAll, 5000); };
-      } else if (!timer) timer = setInterval(refreshAll, 5000);
+      if (!connectES() && !timer) timer = setInterval(refreshAll, 5000);
       refreshAll();
     },
     leave() { if (timer) { clearInterval(timer); timer = 0; } if (es) { es.close(); es = null; } },
